@@ -18,11 +18,11 @@ kecuali ada backup dengan salinan terverifikasi di drive eksternal, USB darurat 
 | M2a | Preflight, backup per lapisan + verifikasi + salinan USB, dry-run rencana uninstall, `docs/RECOVERY.md` | ✅ |
 | M2b | Eksekusi uninstall EFI (journal, post-check, `restore`), CLI | ✅ (lolos skenario VM) |
 | M2c | Alur tunggal `UninstallFlow`/`RestoreFlow`; wizard uninstall, menu Pulihkan, dan journal di TUI | ✅ fase A + B lolos VM (sisa: cek 2× reboot skenario 9) |
-| M3 | Hapus partisi Linux (pengaman + ketik ID partisi, aturan backup bertingkat), pulihkan partisi, perluas C: kalau bersebelahan | ✅ kode + test simulasi; skenario VM belum |
-| M4 | Profil (TOML) + peta nama paket per distro, export Linux kit ke USB/NTFS, `setup` di distro baru | ✅ kode + test simulasi; belum dicoba di Linux sungguhan |
-| M5 | `backup` di distro lama (paket dikurasi, dotfiles, file sensitif terenkripsi di USB), `profile import` | ✅ kode + test simulasi; belum dicoba di Linux sungguhan |
-| M6 | ISO manager (cek versi terbaru, unduh yang bisa dilanjutkan, verifikasi GPG + SHA256, salin ke Ventoy), shrink C: | ✅ kode + test (tanda tangan asli distro dicek dengan gpgv); unduh ISO penuh, salin ke Ventoy, dan shrink di VM belum |
-| M7 | Rilis `.exe` (PyInstaller, tanpa Python), `selftest`, workflow GitHub untuk rilis draft | ✅ `.exe` dibuild + `selftest` lolos di laptop ini; workflow GitHub lolos untuk rilis v0.7.0 (E-7) |
+| M3 | Hapus partisi Linux (pengaman + ketik ID partisi, aturan backup bertingkat), pulihkan partisi, perluas C: kalau bersebelahan | ✅ lolos VM dengan sisa Linux palsu (M3-1 s.d. M3-6); Linux yang masih utuh belum (skenario 1, 6, 9) |
+| M4 | Profil (TOML) + peta nama paket per distro, export Linux kit ke USB/NTFS, `setup` di distro baru | ✅ `setup` lolos di container Fedora 44, Arch (+ AUR), Ubuntu 22.04; aplikasi Flatpak dan install sungguhan belum |
+| M5 | `backup` di distro lama (paket dikurasi, dotfiles, file sensitif terenkripsi di USB), `profile import` | ✅ paket + dotfiles lolos di container (Fedora → Ubuntu); file sensitif ke USB belum |
+| M6 | ISO manager (cek versi terbaru, unduh yang bisa dilanjutkan, verifikasi GPG + SHA256, salin ke Ventoy), shrink C: | ✅ kode + test (tanda tangan asli distro dicek dengan gpgv); unduh ISO Arch penuh dan shrink di VM lolos; salin ke Ventoy dan boot dari USB belum |
+| M7 | Rilis `.exe` (PyInstaller, tanpa Python), `selftest`, workflow GitHub untuk rilis draft | ✅ `.exe` dibuild + `selftest` lolos di laptop ini; workflow GitHub lolos untuk rilis v0.7.0 s.d. v0.7.2 (E-7) |
 
 ## Apa yang dilakukan scan
 

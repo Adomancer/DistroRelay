@@ -136,11 +136,11 @@ jadi opsi Perluas C: tidak muncul dan ruangnya dibiarkan unallocated untuk distr
 
 | # | Langkah | Yang dicek | Lolos |
 |---|---|---|---|
-| L-1 | Fedora: `sh bootstrap.sh setup` sungguhan | Repo, paket, dan Flatpak terpasang; laporan akhir masuk akal | [ ] |
-| L-2 | Arch: `setup` dengan paket AUR, setujui bootstrap `paru` | `paru` dan paket AUR terpasang | [ ] |
-| L-3 | Ubuntu 22.04 atau lebih baru: `setup` | apt + Flatpak jalan di Python 3.10 | [ ] |
+| L-1 | Fedora: `sh bootstrap.sh setup` sungguhan | Repo, paket, dan Flatpak terpasang; laporan akhir masuk akal | [~] 2027-01-01, Claude, container podman Fedora 44: 12 paket + remote Flathub `[ok]`, diulang aman; satu nama paket salah → "sebagian", paket lain terpasang. Aplikasi Flatpak, RPM Fusion, dan install sungguhan belum |
+| L-2 | Arch: `setup` dengan paket AUR, setujui bootstrap `paru` | `paru` dan paket AUR terpasang | [x] 2027-01-01, Claude, container podman Arch: `paru-bin` 2.2.1 + `pacman-cleanup-hook` terpasang lewat `--yes` (persetujuan interaktif tidak dicoba), folder sementara dihapus. multilib belum |
+| L-3 | Ubuntu 22.04 atau lebih baru: `setup` | apt + Flatpak jalan di Python 3.10 | [~] 2027-01-01, Claude, container podman Ubuntu 22.04.5 (Python 3.10.12): 7 paket + remote Flathub `[ok]`, diulang aman. Aplikasi Flatpak dan Firefox (snap) belum |
 | L-4 | Distro lama, kit di USB, `~/.ssh` di `dotfiles.sensitive`: `sh bootstrap.sh backup` | `sensitive.tar.gz.gpg` ada di USB; tidak ada salinan tanpa enkripsi | [ ] |
-| L-5 | Distro lain: `sh bootstrap.sh setup --backup latest` | `~/.ssh` kembali dengan permission 700/600 (`.pub` 644) | [ ] |
+| L-5 | Distro lain: `sh bootstrap.sh setup --backup latest` | `~/.ssh` kembali dengan permission 700/600 (`.pub` 644) | [~] 2027-01-01, Claude, container podman: backup Fedora → `setup` Ubuntu, 4 dotfiles palsu identik, `.bashrc` lama di-rename, file lain tidak tersentuh. File sensitif (`~/.ssh`) belum, butuh L-4 |
 | L-6 | Windows: wizard uninstall untuk partisi root yang punya backup L-4 di drive eksternal | Ada catatan "paket + dotfiles sudah dibackup", tapi "DATA SUDAH DIBACKUP" tetap diminta | [ ] |
 
 ## Gate M6: ISO manager + shrink C:
@@ -181,7 +181,7 @@ lalu `.venv\Scripts\python.exe -m PyInstaller packaging\distrorelay.spec --nocon
 | E-4 | `.\distrorelay.exe iso check`, `.\distrorelay.exe profile show`, `.\distrorelay.exe journal` | Jalan langsung di jendela yang sama, tanpa UAC | [x] v0.7.1, 2026-10-25: ketiganya tanpa UAC, exit 0 |
 | E-5 | `.\distrorelay.exe kit export --ntfs`, lalu di WSL `cd /mnt/c/DistroRelay/kit && sh bootstrap.sh info` | Kit dari `.exe` lolos cek hash di Linux (sama seperti K-2) | [x] v0.7.1, 2026-10-25: 20 file, "semua hash cocok" di `kali-linux`, 9 nama logis (sesudah K-5) |
 | E-6 | Di VM/PC **tanpa Python**: salin `.exe`, jalankan `selftest` dan `scan` | Sama seperti E-1/E-3, tanpa error DLL/modul | [x] v0.7.1, 2026-10-25: snapshot `windows-bersih` (tanpa Python/Guest Additions; hanya alias Store `python.exe`), `.exe` masuk lewat ISO: `--version` 0.7.1, `selftest` semua `[ok]`, `scan` → UAC → jendela admin berisi hasil scan, `$LASTEXITCODE` 0 |
-| E-7 | GitHub: `git tag v0.7.0` → `git push origin v0.7.0` | Actions "Rilis exe" hijau; rilis **draft** berisi `distrorelay.exe` + `.sha256`; hash file unduhan sama; `selftest` lolos. Publish manual kalau sudah yakin | [ ] |
+| E-7 | GitHub: `git tag v0.7.0` → `git push origin v0.7.0` | Actions "Rilis exe" hijau; rilis **draft** berisi `distrorelay.exe` + `.sha256`; hash file unduhan sama; `selftest` lolos. Publish manual kalau sudah yakin | [x] v0.7.0, v0.7.1, v0.7.2: Actions hijau (termasuk `selftest` sebelum upload), rilis sudah dipublikasikan. 2027-01-01, Claude: hash unduhan v0.7.2 cocok dengan `.sha256` |
 
 ## Code review 2026-10-23 (branch `fix/code-review-2`)
 
