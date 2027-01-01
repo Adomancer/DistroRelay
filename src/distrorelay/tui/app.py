@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Callable
 
+from rich.text import Text
 from textual.app import App
 from textual.screen import Screen
 
@@ -18,35 +19,15 @@ from ..windows.workflow import FlowDeps, RestoreFlow, UninstallFlow, default_dep
 from .dashboard import DashboardScreen
 from .recovery import RecoveryScreen
 from .sessions import SessionsScreen
+from .theme import ANSI_THEME, CSS, THEME
 from .uninstall import first_screen
+from .widgets import HelpScreen
 
 
 class DistroRelayApp(App):
     TITLE = "DistroRelay"
-    CSS = """
-    #status { height: auto; padding: 0 1; background: $boost; }
-    /* Bawaan Textual: TabbedContent/ContentSwitcher/TabPane setinggi isinya (auto), jadi dashboard 1 baris lebih
-       tinggi dari layar dan tergulung; baris status di atas ikut hilang di terminal sungguhan (uji VM 2026-10-22). */
-    DashboardScreen TabbedContent, DashboardScreen ContentSwitcher, DashboardScreen TabPane { height: 1fr; }
-    Tree, DataTable { height: 1fr; }
-    #info { padding: 1 2; }
-    .step-title { padding: 0 1; background: $primary-background; }
-    .help { padding: 0 1 1 1; color: $text-muted; }
-    .body { height: 1fr; }
-    #plan-pane, #items-pane { width: 1fr; padding: 0 1; }
-    #select-pane { width: 1fr; }
-    #extend-c { margin: 0 1; }
-    .typed-prompt { padding: 0 1; }
-    #backup-pane { width: 42; padding: 0 1; }
-    #backups { height: 1fr; }
-    #partitions, #esp-items, #boot-entries { height: auto; max-height: 12; }
-    #existing { height: auto; max-height: 10; }
-    #statements, #confirmations { height: auto; }
-    #nav { height: auto; padding: 0 1; }
-    #nav Button { margin-right: 2; }
-    #log { height: auto; max-height: 16; }
-    #attention { height: auto; max-height: 8; }
-    """
+    CSS = CSS
+    ENABLE_COMMAND_PALETTE = False
 
     def __init__(
         self,
@@ -55,6 +36,9 @@ class DistroRelayApp(App):
         deps: FlowDeps | None = None,
     ) -> None:
         super().__init__()
+        self.register_theme(THEME)
+        self.theme = THEME.name
+        self.ansi_theme_dark = ANSI_THEME
         self.report: ScanReport | None = None
         self.log_path = log_path
         self._scan = scan
@@ -97,6 +81,17 @@ class DistroRelayApp(App):
 
     def action_sessions(self) -> None:
         self.push_screen(SessionsScreen())
+
+    def action_help(self) -> None:
+        if isinstance(self.screen, HelpScreen):
+            return
+        if self.stop_signal is not None or self.quit_blocker:
+            # Layar bantuan akan menutupi Ctrl+C = berhenti rapi milik layar yang sedang berjalan.
+            self.notify("Bantuan bisa dibuka setelah proses ini selesai.")
+            return
+        text = getattr(self.screen, "HELP_TEXT", "")
+        if text:
+            self.push_screen(HelpScreen(Text.assemble(("Bantuan\n\n", "bold"), text, ("\n\nEsc untuk menutup", "dim"))))
 
     def back_to_dashboard(self, rescan: bool = False) -> None:
         while len(self.screen_stack) > 1:

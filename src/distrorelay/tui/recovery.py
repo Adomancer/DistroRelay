@@ -6,7 +6,7 @@ from rich.text import Text
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, Input, OptionList, SelectionList, Static
 from textual.widgets.option_list import Option
 from textual.widgets.selection_list import Selection
@@ -14,19 +14,18 @@ from textual.widgets.selection_list import Selection
 from .. import render
 from ..windows.stopping import StopSignal, console_stop_guard
 from ..windows.workflow import RESTORE_WORD, RestoreFlow
-from .common import StepScreen
+from .common import StepScreen, styled
+from .widgets import Body, EdgeOptionList, EdgeSelectionList
 
 
 class RecoveryScreen(StepScreen):
     STEP = "Pulihkan dari backup"
     BINDINGS = [Binding("ctrl+c", "request_stop", "Berhenti setelah langkah ini", priority=True)]
     HELP = (
-        "Pilih backup (diverifikasi ulang), lalu centang partisi Linux, folder ESP, dan/atau entri boot yang mau "
-        "dikembalikan. Partisi hanya bisa dibuat ulang selama ruangnya belum dipakai. "
-        "File yang sudah ada dengan isi berbeda tidak ditimpa, dan milik Windows tidak disentuh "
-        "(untuk Windows pakai docs/RECOVERY.md)."
+        "Partisi hanya bisa dibuat ulang selama ruangnya belum dipakai. File yang isinya berbeda tidak ditimpa, dan "
+        "milik Windows tidak disentuh (untuk Windows pakai docs/RECOVERY.md)."
     )
-    SUB_TITLE = "Pulihkan: sistem baru diubah setelah PULIHKAN diketik"
+    SUB_TITLE = "Pulihkan"
     NEXT_LABEL = "Pulihkan"
 
     def __init__(self, flow: RestoreFlow) -> None:
@@ -36,22 +35,24 @@ class RecoveryScreen(StepScreen):
     def compose_body(self) -> ComposeResult:
         with Horizontal(classes="body"):
             with Vertical(id="backup-pane"):
-                yield Static(Text("1. Backup", style="bold"))
-                yield OptionList(id="backups")
-            with VerticalScroll(id="items-pane"):
-                yield Static(Text("2. Yang dipulihkan", style="bold"))
-                yield Static(id="verify")
-                yield Static(Text("Partisi Linux (entri GPT dibuat ulang dengan offset/ukuran/tipe yang sama)", style="bold"))
-                yield SelectionList[str](id="partitions")
-                yield Static(Text("Folder/file ESP", style="bold"))
-                yield SelectionList[str](id="esp-items")
-                yield Static(Text("Entri boot firmware (dibuat ulang di urutan terakhir)", style="bold"))
-                yield SelectionList[str](id="boot-entries")
+                yield Static("1. Pilih backup", classes="section")
+                yield EdgeOptionList(id="backups")
+            with Body(id="items-pane"):
+                yield Static("2. Centang yang mau dipulihkan", classes="section")
+                yield Static(Text("Pilih backup di kiri dengan Enter.", style="dim"), id="verify")
+                with Vertical(id="choices"):
+                    yield Static("Partisi Linux (dibuat ulang di tempat yang sama)", classes="section")
+                    yield EdgeSelectionList(id="partitions")
+                    yield Static("Folder dan file ESP", classes="section")
+                    yield EdgeSelectionList(id="esp-items")
+                    yield Static("Entri boot (dibuat ulang di urutan terakhir)", classes="section")
+                    yield EdgeSelectionList(id="boot-entries")
                 yield Static(id="result")
         yield Input(placeholder=f"Ketik {RESTORE_WORD} untuk menjalankan", id="word", disabled=True)
 
     def on_mount(self) -> None:
         self.query_one("#cancel", Button).display = False
+        self.query_one("#choices").display = False  # baru berisi setelah backup dipilih
         self.query_one("#next", Button).variant = "error"
         backups = self.query_one("#backups", OptionList)
         found = self.flow.backups()
@@ -59,6 +60,8 @@ class RecoveryScreen(StepScreen):
             backups.add_option(Option(backup.describe(), id=backup.backup_id))
         if not found:
             backups.add_option(Option("Belum ada backup", disabled=True))
+        else:
+            backups.highlighted = 0
         backups.focus()
 
     @on(OptionList.OptionSelected, "#backups")
@@ -75,6 +78,7 @@ class RecoveryScreen(StepScreen):
         partitions.clear_options()
         esp_items.clear_options()
         entries.clear_options()
+        self.query_one("#choices").display = False
         word = self.query_one("#word", Input)
         failed = [c for c in checks if not c.ok]
         if failed:
@@ -83,13 +87,25 @@ class RecoveryScreen(StepScreen):
             self.set_status("Backup ini tidak bisa dipakai.", "bold red")
             self.refresh_next()
             return
-        self.query_one("#verify", Static).update(Text(f"Backup {self.flow.backup_id} lolos verifikasi.", style="green"))
+        self.query_one("#verify", Static).update(styled(f"Backup {self.flow.backup_id} lolos verifikasi.", "green"))
         for choice in self.flow.partition_choices():
             partitions.add_option(_selection(choice))
         for choice in self.flow.esp_choices():
             esp_items.add_option(_selection(choice))
         for choice in self.flow.entry_choices():
             entries.add_option(_selection(choice))
+        self.query_one("#choices").display = True
+        first = None
+        for items in (partitions, esp_items, entries):
+            selectable = [i for i in range(items.option_count) if not items.get_option_at_index(i).disabled]
+            items.can_focus = bool(selectable)  # daftar yang semua isinya terkunci dilewati panah/Tab
+            if not items.option_count:
+                items.add_option(Selection("Tidak ada di backup ini", "-", False, disabled=True))
+            if selectable:
+                items.highlighted = selectable[0]
+                first = first or items
+        if first is not None:
+            first.focus()
         word.disabled = False
         self.set_status("Centang yang mau dipulihkan, lalu ketik PULIHKAN.")
         self.refresh_next()
@@ -116,7 +132,10 @@ class RecoveryScreen(StepScreen):
         self.set_next(
             self.flow.backup_id is not None
             and bool(esp_items or entries or partitions)
-            and bool(self.query_one("#word", Input).value)
+            and bool(self.query_one("#word", Input).value),
+            "Pilih backup dulu" if self.flow.backup_id is None
+            else "Centang yang mau dipulihkan (Spasi)" if not (esp_items or entries or partitions)
+            else f"Ketik {RESTORE_WORD} dulu",
         )
 
     def next(self) -> None:

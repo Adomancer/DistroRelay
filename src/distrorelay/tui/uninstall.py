@@ -12,7 +12,7 @@ from rich.text import Text
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Container, Vertical
 from textual.message import Message
 from textual.widgets import Button, Checkbox, Input, OptionList, RadioButton, RadioSet, RichLog, Static, Tree
 from textual.widgets.option_list import Option
@@ -28,9 +28,10 @@ from ..windows.workflow import (
     FlowError,
     UninstallFlow,
 )
-from .common import StepScreen, log, safe_call_from_thread
+from .common import StepScreen, log, safe_call_from_thread, styled
+from .widgets import Body, EdgeOptionList, EdgeRadioSet, WrapCheckbox
 
-STEPS = 6
+RAIL = ("Jenis komputer", "Pilih", "Cek awal", "Backup", "Konfirmasi", "Hapus")
 
 
 def first_screen(flow: UninstallFlow) -> StepScreen:
@@ -42,11 +43,11 @@ def first_screen(flow: UninstallFlow) -> StepScreen:
 
 
 class UnfinishedScreen(StepScreen):
-    STEP = "Sebelum mulai · Ada sesi yang belum tuntas"
+    RAIL = RAIL
+    STEP = "Ada sesi yang belum tuntas"
     HELP = (
-        "Sesi di bawah terputus, dihentikan, gagal, atau post-check-nya gagal, jadi sistem mungkin setengah jadi. "
-        "Wizard akan scan ulang dulu, jadi kondisi sekarang yang dipakai. Untuk lanjut, ketik "
-        f"{CONTINUE_WORD} (huruf besar). Sesi yang sudah kamu tangani bisa ditandai tuntas di layar Journal (j)."
+        "Sesi ini terputus, dihentikan, atau gagal, jadi sistem mungkin setengah jadi. Kondisi sekarang akan discan "
+        f"ulang. Ketik {CONTINUE_WORD} untuk lanjut, atau tandai tuntas di Journal (j) kalau sudah kamu tangani."
     )
 
     def __init__(self, flow: UninstallFlow, sessions) -> None:
@@ -54,7 +55,7 @@ class UnfinishedScreen(StepScreen):
         self.sessions = sessions
 
     def compose_body(self) -> ComposeResult:
-        with VerticalScroll(classes="body"):
+        with Body(classes="body"):
             yield Static(render.journal_text(self.sessions))
         yield Input(placeholder=f"Ketik {CONTINUE_WORD}", id="word")
 
@@ -70,7 +71,7 @@ class UnfinishedScreen(StepScreen):
         self.next()
 
     def refresh_next(self) -> None:
-        self.set_next(bool(self.query_one("#word", Input).value))
+        self.set_next(bool(self.query_one("#word", Input).value), f"Ketik {CONTINUE_WORD} dulu")
 
     def next(self) -> None:
         if self.flow.acknowledge_unfinished(self.query_one("#word", Input).value):
@@ -83,10 +84,11 @@ class UnfinishedScreen(StepScreen):
 
 
 class ModeScreen(StepScreen):
-    STEP = f"Langkah 1/{STEPS} · VM atau laptop asli?"
+    RAIL, RAIL_INDEX = RAIL, 1
+    STEP = "Di mana kamu menjalankan ini?"
     HELP = (
-        "Mode VM hanya berlaku kalau komputer ini memang terdeteksi sebagai mesin virtual. Di mesin fisik, mode "
-        "otomatis jadi 'laptop asli' dan butuh dua pernyataan. Mode tidak pernah melonggarkan syarat backup & gerbang."
+        "Mode VM hanya berlaku kalau komputer ini memang terdeteksi sebagai mesin virtual. Pilihan ini tidak "
+        "melonggarkan syarat backup."
     )
 
     def __init__(self, flow: UninstallFlow) -> None:
@@ -95,8 +97,8 @@ class ModeScreen(StepScreen):
         self.decision = None
 
     def compose_body(self) -> ComposeResult:
-        with VerticalScroll(classes="body"):
-            with RadioSet(id="mode"):
+        with Body(classes="body"):
+            with EdgeRadioSet(id="mode"):
                 yield RadioButton("VM (untuk test)", id="mode-vm")
                 yield RadioButton("Laptop asli", id="mode-asli")
             yield Static("", id="machine")
@@ -126,15 +128,19 @@ class ModeScreen(StepScreen):
         if decision.statements:
             await box.mount(
                 Static(Text("Pernyataan wajib (centang = ya)", style="bold")),
-                *(Checkbox(question, id=f"st-{key}") for key, question in decision.statements.items()),
+                *(WrapCheckbox(question, id=f"st-{key}") for key, question in decision.statements.items()),
             )
         else:
-            await box.mount(Static(Text("Mode VM: tidak ada pernyataan tambahan.", style="dim")))
+            await box.mount(Static(Text("Tidak ada pernyataan tambahan untuk VM.", style="dim")))
         self.set_status("")
         self.refresh_next()
+        if decision.statements:
+            box.query(Checkbox).first().focus()
+        else:
+            self.focus_next_button()
 
     def refresh_next(self) -> None:
-        self.set_next(self.decision is not None)
+        self.set_next(self.decision is not None, "Pilih salah satu dengan Enter")
 
     def next(self) -> None:
         answers = {key: self.query_one(f"#st-{key}", Checkbox).value for key in self.decision.statements}
@@ -154,7 +160,11 @@ class ModeScreen(StepScreen):
 class CheckTree(Tree):
     """Tree kandidat dengan ceklis. Spasi = centang/lepas; di baris instalasi: semua komponennya yang bisa dipilih."""
 
-    BINDINGS = [Binding("space", "toggle_check", "Centang/lepas")]
+    BINDINGS = [
+        Binding("space", "toggle_check", "Centang"),
+        Binding("right", "open_node", "Buka rincian", show=False),
+        Binding("left", "close_node", "Tutup rincian", show=False),
+    ]
 
     class Toggled(Message):
         pass
@@ -231,23 +241,52 @@ class CheckTree(Tree):
         self._relabel(inst_node)
         self.post_message(self.Toggled())
 
+    def action_cursor_down(self) -> None:
+        if self.cursor_line >= self.last_line:
+            self.screen.focus_next()
+        else:
+            super().action_cursor_down()
+
+    def action_cursor_up(self) -> None:
+        if self.cursor_line <= 0:
+            self.screen.focus_previous()
+        else:
+            super().action_cursor_up()
+
+    def action_open_node(self) -> None:
+        if self.cursor_node is not None:
+            self.cursor_node.expand()
+
+    def action_close_node(self) -> None:
+        node = self.cursor_node
+        if node is None:
+            return
+        if node.is_expanded and node.children:
+            node.collapse()
+        elif node.parent is not None and node.parent is not self.root:
+            self.move_cursor(node.parent)
+
     def checked_refs(self) -> list[str]:
         return [n.data["candidate"].component.ref for n in getattr(self, "_components", []) if n.data["checked"]]
 
 
 class SelectScreen(StepScreen):
-    STEP = f"Langkah 2/{STEPS} · Pilih yang mau dihapus"
+    RAIL, RAIL_INDEX = RAIL, 2
+    STEP = "Pilih yang mau dihapus"
     HELP = (
-        "Tidak ada yang dicentang otomatis. Spasi = centang/lepas (di baris instalasi: semua komponennya), "
-        "Enter = buka/tutup detail. Rencana di kanan ikut berubah; belum ada yang dijalankan."
+        "Spasi = centang, panah kanan/kiri = buka/tutup rincian. Tidak ada yang dicentang otomatis."
     )
 
     def compose_body(self) -> ComposeResult:
-        with Horizontal(classes="body"):
+        with Container(id="select-body", classes="body"):
             with Vertical(id="select-pane"):
-                yield CheckTree(Text("Kandidat"), id="candidates")
-                yield Checkbox("Perluas C: ke ruang bekasnya (partisi tepat sesudah C:)", id="extend-c", disabled=True)
-            with VerticalScroll(id="plan-pane"):
+                tree = CheckTree(Text("Kandidat"), id="candidates")
+                tree.show_root = False
+                yield tree
+                extend = Checkbox("Perluas C: ke ruang bekasnya (partisi tepat sesudah C:)", id="extend-c", disabled=True)
+                extend.display = False  # hanya tampil kalau memang bisa
+                yield extend
+            with Body(id="plan-pane"):
                 yield Static(id="plan")
 
     def on_mount(self) -> None:
@@ -259,8 +298,9 @@ class SelectScreen(StepScreen):
             return
         tree = self.query_one("#candidates", CheckTree)
         tree.load(self.flow.candidates())
+        tree.cursor_line = 0
         tree.focus()
-        status = Text(f"Scan selesai {report.created_at}. ")
+        status = Text(f"Scan selesai {render.short_time(report.created_at)}. ")
         for issue in report.issues:
             if issue.severity != "info":
                 status.append(f"\n[{issue.step}] {issue.message}", style="yellow")
@@ -281,14 +321,15 @@ class SelectScreen(StepScreen):
                 extend.value = False
             plan = self.flow.select(refs)
         extend.disabled = not plan.extend_c_possible
+        extend.display = plan.extend_c_possible
         self.query_one("#plan", Static).update(
-            render.plan_text(plan) if refs else Text("Belum ada yang dipilih.", style="dim")
+            render.plan_brief_text(plan) if refs else Text("Centang sesuatu untuk melihat apa yang akan dilakukan.", style="dim")
         )
         self.refresh_next()
 
     def refresh_next(self) -> None:
         plan = self.flow.plan
-        self.set_next(plan is not None and bool(plan.actions) and not self.flow.unknown)
+        self.set_next(plan is not None and bool(plan.actions) and not self.flow.unknown, "Centang yang mau dihapus dulu (Spasi)")
 
     def next(self) -> None:
         self.app.push_screen(PreflightScreen(self.flow))
@@ -298,14 +339,14 @@ class SelectScreen(StepScreen):
 
 
 class PreflightScreen(StepScreen):
-    STEP = f"Langkah 3/{STEPS} · Preflight"
+    RAIL, RAIL_INDEX = RAIL, 3
+    STEP = "Cek awal"
     HELP = (
-        "Cek otomatis sebelum backup. Yang berstatus 'perlu konfirmasi' wajib kamu centang sendiri, "
-        "misalnya USB darurat yang sudah dicoba boot sampai Command Prompt."
+        "Yang berstatus 'perlu konfirmasi' wajib kamu centang sendiri."
     )
 
     def compose_body(self) -> ComposeResult:
-        with VerticalScroll(classes="body"):
+        with Body(classes="body"):
             yield Static(id="checks")
             yield Vertical(id="confirmations")
             yield Button("Cek ulang", id="recheck")
@@ -314,7 +355,7 @@ class PreflightScreen(StepScreen):
         self._run()
 
     def _run(self) -> None:
-        self.background(self.flow.run_preflight, self._show, "Preflight…")
+        self.background(self.flow.run_preflight, self._show, "Memeriksa…")
 
     @on(Button.Pressed, "#recheck")
     def _recheck(self) -> None:
@@ -327,8 +368,8 @@ class PreflightScreen(StepScreen):
         await box.remove_children()
         if result.needs_confirmation:
             await box.mount(
-                Static(Text("Konfirmasi manual (baca pesannya di atas, centang = sudah)", style="bold")),
-                *(Checkbox(f"Sudah: {c.title}", id=f"confirm-{c.key}") for c in result.needs_confirmation),
+                Static(Text("Centang kalau sudah kamu lakukan", style="bold")),
+                *(WrapCheckbox(f"Sudah: {c.title}", id=f"confirm-{c.key}") for c in result.needs_confirmation),
             )
         if result.blocking:
             self.set_status(
@@ -336,8 +377,15 @@ class PreflightScreen(StepScreen):
                 "bold red",
             )
         else:
-            self.set_status("Preflight selesai.")
+            self.set_status("Cek selesai.")
         self.refresh_next()
+        confirmations = box.query(Checkbox)
+        if result.blocking:
+            self.query_one("#recheck", Button).focus()
+        elif confirmations:
+            confirmations.first().focus()
+        else:
+            self.focus_next_button()
 
     @on(Checkbox.Changed)
     def _confirmed(self, event: Checkbox.Changed) -> None:
@@ -350,7 +398,8 @@ class PreflightScreen(StepScreen):
         self.set_next(
             result is not None
             and not result.blocking
-            and all(c.key in self.flow.confirmed for c in result.needs_confirmation)
+            and all(c.key in self.flow.confirmed for c in result.needs_confirmation),
+            "Perbaiki yang gagal dulu" if result is not None and result.blocking else "Centang konfirmasinya dulu (Spasi)",
         )
 
     def next(self) -> None:
@@ -361,11 +410,11 @@ class PreflightScreen(StepScreen):
 
 
 class BackupScreen(StepScreen):
-    STEP = f"Langkah 4/{STEPS} · Backup"
+    RAIL, RAIL_INDEX = RAIL, 4
+    STEP = "Backup"
     HELP = (
-        "Wajib sebelum menghapus apa pun: ESP, BCD, entri firmware, NVRAM, dan metadata partisi disimpan di C: dan "
-        "disalin ke drive eksternal, lalu diverifikasi. Bisa juga memakai backup lama yang punya salinan eksternal; "
-        "langkah berikutnya memverifikasinya ulang."
+        "Data boot dan metadata partisi disimpan di C: dan di drive eksternal, lalu diverifikasi. Ini bukan backup "
+        "dokumen atau isi partisi Linux."
     )
 
     def __init__(self, flow: UninstallFlow) -> None:
@@ -380,19 +429,24 @@ class BackupScreen(StepScreen):
         return f"{info.drive}:  {info.label or '(tanpa label)'} · {info.filesystem or '?'} · kosong {human_size(info.free)} · {info.disk}"
 
     def compose_body(self) -> ComposeResult:
-        with VerticalScroll(classes="body"):
-            yield Static(Text("Buat backup baru ke drive eksternal", style="bold"))
+        with Body(classes="body"):
+            yield Static("Buat backup baru ke drive eksternal", classes="section")
             if self.targets:
-                yield RadioSet(*(RadioButton(self._target_label(t)) for t in self.targets), id="targets")
+                yield EdgeRadioSet(
+                    # Hanya satu drive: langsung terpilih. Backup tetap baru dibuat setelah tombolnya ditekan.
+                    *(RadioButton(self._target_label(t), value=len(self.targets) == 1) for t in self.targets),
+                    id="targets",
+                )
                 yield Button("Buat backup baru", id="make", variant="primary")
             else:
-                yield Static(Text("Tidak ada drive eksternal (disk fisik selain SSD Windows).", style="yellow"))
-            yield Static(Text("\nAtau pakai backup yang sudah ada", style="bold"))
-            yield OptionList(id="existing")
+                yield Static(styled("Tidak ada drive eksternal. Colok flashdisk atau HDD, lalu kembali ke Cek awal dan tekan Cek ulang.", "yellow"))
+            yield Static("Atau pakai backup yang sudah ada", classes="section")
+            yield EdgeOptionList(id="existing")
             yield Static(id="result")
 
     def on_mount(self) -> None:
         self._fill_existing()
+        self.query_one("#make" if self.targets else "#existing").focus()
 
     def _fill_existing(self) -> None:
         existing = self.query_one("#existing", OptionList)
@@ -422,6 +476,8 @@ class BackupScreen(StepScreen):
             self.set_status("Backup belum lengkap: lihat verifikasi yang gagal di bawah.", "bold red")
         self._fill_existing()
         self.refresh_next()
+        if result.ok:
+            self.focus_next_button()
 
     @on(OptionList.OptionSelected, "#existing")
     def _use(self, event: OptionList.OptionSelected) -> None:
@@ -431,9 +487,10 @@ class BackupScreen(StepScreen):
         self.query_one("#result", Static).update("")
         self.set_status(f"Memakai backup {event.option.id}; diverifikasi ulang di langkah berikutnya.", "bold green")
         self.refresh_next()
+        self.focus_next_button()
 
     def refresh_next(self) -> None:
-        self.set_next(self.flow.backup_id is not None)
+        self.set_next(self.flow.backup_id is not None, "Buat atau pilih backup dulu")
 
     def next(self) -> None:
         self.app.push_screen(ConfirmScreen(self.flow))
@@ -443,23 +500,23 @@ class BackupScreen(StepScreen):
 
 
 class ConfirmScreen(StepScreen):
-    STEP = f"Langkah 5/{STEPS} · Dry-run, gerbang, dan konfirmasi"
+    RAIL, RAIL_INDEX = RAIL, 5
+    STEP = "Baca rencananya, lalu konfirmasi"
     HELP = (
-        "Baca rencana baris per baris. Gerbang memverifikasi ulang backup lokal + eksternal dan memastikan "
-        "ESP, entri boot, dan layout disk tidak berubah sejak scan."
+        "Belum ada yang dijalankan. Page Up/Page Down untuk menggulung rencana."
     )
-    NEXT_LABEL = "Jalankan"
+    NEXT_LABEL = "Hapus sekarang"
 
     def __init__(self, flow: UninstallFlow) -> None:
         super().__init__(flow)
         self.required = flow.required_typing()  # mis. ID partisi + pernyataan backup data
 
     def compose_body(self) -> ComposeResult:
-        with VerticalScroll(classes="body"):
-            yield Static(render.plan_text(self.flow.plan), id="plan")
+        with Body(classes="body"):
             yield Static(id="gate")
+            yield Static(render.plan_text(self.flow.plan), id="plan")
         for n, required in enumerate(self.required):
-            yield Static(Text(required.prompt, style="bold yellow"), classes="typed-prompt")
+            yield Static(styled(required.prompt, "bold yellow"), classes="typed-prompt")
             yield Input(placeholder=f"Ketik {required.word}", id=f"typed-{n}", disabled=True)
         yield Input(placeholder=f"Ketik {DELETE_WORD} untuk menjalankan", id="word", disabled=True)
 
@@ -470,7 +527,7 @@ class ConfirmScreen(StepScreen):
 
     def on_mount(self) -> None:
         self.query_one("#next", Button).variant = "error"
-        self.background(self.flow.gate, self._gated, "Memeriksa gerbang (verifikasi backup lokal & eksternal)…")
+        self.background(self.flow.gate, self._gated, "Memverifikasi ulang backup lokal dan eksternal…")
 
     def _gated(self, gate) -> None:
         self.query_one("#gate", Static).update(render.gate_text(gate))
@@ -482,7 +539,7 @@ class ConfirmScreen(StepScreen):
             what = "entri boot, folder ESP, dan partisi" if self.required else "entri boot dan folder ESP"
             self.set_status(f"Ini akan MENGHAPUS {what} sesuai rencana di atas.", "bold red")
         else:
-            self.set_status("Gerbang belum lolos: kembali ke langkah sebelumnya dan perbaiki.", "bold red")
+            self.set_status("Syarat belum terpenuhi: kembali ke langkah sebelumnya dan perbaiki.", "bold red")
         self.refresh_next()
 
     @on(Input.Changed)
@@ -499,7 +556,11 @@ class ConfirmScreen(StepScreen):
 
     def refresh_next(self) -> None:
         gate = self.flow.gate_result
-        self.set_next(gate is not None and gate.ok and bool(self.query_one("#word", Input).value))
+        if gate is not None and not gate.ok:
+            why = "Syarat belum terpenuhi"
+        else:
+            why = f"Ketik {DELETE_WORD} dulu" if all(f.value for f in self._inputs()[:-1]) else "Isi semua konfirmasi dulu"
+        self.set_next(gate is not None and gate.ok and bool(self.query_one("#word", Input).value), why)
 
     def next(self) -> None:
         gate = self.flow.gate_result
@@ -521,12 +582,14 @@ class ConfirmScreen(StepScreen):
 
 
 class ExecuteScreen(StepScreen):
-    STEP = f"Langkah 6/{STEPS} · Eksekusi & post-check"
+    RAIL, RAIL_INDEX = RAIL, 6
+    STEP = "Menghapus dan memeriksa hasilnya"
     HELP = (
-        "Ctrl+C, Esc, atau Ctrl+Q = berhenti dengan rapi setelah langkah yang sedang jalan selesai. "
-        "Menutup jendela juga ditangani, tapi Windows hanya memberi waktu ±5 detik."
+        "Ctrl+C atau Esc = berhenti setelah langkah yang sedang jalan selesai. Menutup jendela juga ditangani, tapi "
+        "Windows hanya memberi waktu ±5 detik."
     )
-    NEXT_LABEL = "Kembali ke dashboard"
+    RAIL_NOTE = ("Sedang mengubah sistem", "bold yellow")
+    NEXT_LABEL = "Ke dashboard"
     BINDINGS = [
         Binding("ctrl+c", "request_stop('Ctrl+C')", "Berhenti setelah langkah ini", priority=True),
         Binding("escape", "request_stop('Esc')", "Berhenti", show=False),
@@ -540,7 +603,7 @@ class ExecuteScreen(StepScreen):
         self.finished = False
 
     def compose_body(self) -> ComposeResult:
-        with VerticalScroll(classes="body"):
+        with Body(classes="body"):
             yield RichLog(id="log", wrap=True, markup=False, auto_scroll=True)
             yield Static(id="result")
 
@@ -592,6 +655,7 @@ class ExecuteScreen(StepScreen):
             )
 
     def _checked(self, result, checks) -> None:
+        self.query_one("#log", RichLog).display = False  # isinya sudah ada di hasil di bawah
         text = render.execution_text(result)
         text.append("\n")
         text.append(render.verifications_text("Post-check", checks))
@@ -617,7 +681,9 @@ class ExecuteScreen(StepScreen):
         self.app.stop_signal = None
         self.app.quit_blocker = None
         self.finished = True
+        self.set_rail_note("Proses sudah berhenti", "bold")
         self.set_busy(False)
+        self.focus_next_button()
 
     def action_request_stop(self, key: str = "Ctrl+C") -> None:
         if self.finished:

@@ -14,9 +14,11 @@ from rich.text import Text
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal
+from textual.containers import Horizontal, Vertical
 from textual.screen import Screen
 from textual.widgets import Button, Footer, Header, Static
+
+from .widgets import Body
 
 log = logging.getLogger("distrorelay")
 
@@ -29,6 +31,11 @@ def safe_call_from_thread(app, callback: Callable, *args: Any) -> None:
         pass
 
 
+def styled(message: str, style: str = "") -> Text:
+    """Teks berwarna yang ikut palet TUI: warna di span dipetakan lewat ANSI_THEME, warna dasar Text tidak."""
+    return Text.assemble((message, style))
+
+
 class StepScreen(Screen):
     """Satu langkah wizard. Esc / Kembali = langkah sebelumnya, Batal = kembali ke dashboard.
 
@@ -37,43 +44,107 @@ class StepScreen(Screen):
 
     STEP = ""
     HELP = ""
-    NEXT_LABEL = "Lanjut →"
-    SUB_TITLE = "Uninstall: sistem baru diubah setelah HAPUS diketik"
-    BINDINGS = [Binding("escape", "back", "Kembali"), Binding("ctrl+n", "next_step", "Lanjut")]
+    RAIL: tuple[str, ...] = ()  # nama semua langkah, ditampilkan di kiri (kosong = tanpa daftar langkah)
+    RAIL_INDEX = 0  # langkah layar ini, mulai dari 1
+    RAIL_NOTE = ("Sistem belum diubah", "green")
+    HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (90, "-normal"), (130, "-wide")]
+    HELP_TEXT = (
+        "Panah              pindah di daftar dan antar isian\n"
+        "Spasi              centang atau lepas\n"
+        "Enter              pilih, atau tekan tombol yang disorot\n"
+        "Page Up / Down     gulung isi layar\n"
+        "Ctrl+N             lanjut ke langkah berikutnya (kalau sudah bisa)\n"
+        "Esc                kembali satu langkah\n\n"
+        "Kalau Lanjut belum aktif, alasannya tertulis di sebelah tombolnya. Sistem baru diubah setelah kata "
+        "konfirmasi diketik persis dengan huruf besar."
+    )
+    NEXT_LABEL = "Lanjut"
+    SUB_TITLE = "Hapus Linux"
+    BINDINGS = [
+        Binding("escape", "back", "Kembali"),
+        Binding("ctrl+n", "next_step", "Lanjut"),
+        Binding("f1", "app.help", "Bantuan"),
+        Binding("down", "app.focus_next", show=False),
+        Binding("up", "app.focus_previous", show=False),
+        Binding("pagedown", "page(1)", show=False),
+        Binding("pageup", "page(-1)", show=False),
+    ]
 
     def __init__(self, flow) -> None:
         super().__init__()
         self.flow = flow
         self.busy = False
+        if self.RAIL_INDEX:
+            self.sub_title = f"{self.SUB_TITLE}, langkah {self.RAIL_INDEX} dari {len(self.RAIL)}"
+
+    def on_mount(self) -> None:  # Textual memanggil ini selain on_mount milik layar turunannya
+        if not self.busy:
+            self.refresh_next()
 
     def compose(self) -> ComposeResult:
         yield Header()
-        yield Static(Text(self.STEP, style="bold"), classes="step-title")
-        if self.HELP:
-            yield Static(Text(self.HELP), classes="help")
-        yield from self.compose_body()
-        yield Static("", id="status")
-        with Horizontal(id="nav"):
-            yield Button("← Kembali", id="back")
-            yield Button("Batal", id="cancel")
-            yield Button(self.NEXT_LABEL, id="next", variant="primary", disabled=True)
+        with Horizontal(classes="frame"):
+            if self.RAIL:
+                yield Static(self._rail_text(*self.RAIL_NOTE), id="rail")
+            with Vertical(classes="main"):
+                yield Static(Text(self.STEP), classes="step-title")
+                if self.HELP:
+                    yield Static(Text(self.HELP), classes="help")
+                yield from self.compose_body()
+                yield Static("", id="status")
+                with Horizontal(id="nav"):
+                    yield Button("Kembali", id="back")
+                    yield Button("Batal", id="cancel")
+                    yield Button(self.NEXT_LABEL, id="next", variant="primary", disabled=True)
+                    yield Static("", id="why")
         yield Footer()
+
+    def _rail_text(self, note: str, style: str) -> Text:
+        text = Text()
+        for number, name in enumerate(self.RAIL, 1):
+            if number < self.RAIL_INDEX:
+                text.append(f"√ {number} {name}\n", style="green")
+            elif number == self.RAIL_INDEX:
+                text.append(f"► {number} {name}\n", style="bold yellow")
+            else:
+                text.append(f"  {number} {name}\n", style="dim")
+        text.append(f"\n{note}", style=style)
+        return text
+
+    def set_rail_note(self, note: str, style: str) -> None:
+        for rail in self.query("#rail").results(Static):
+            rail.update(self._rail_text(note, style))
 
     def compose_body(self) -> ComposeResult:
         yield from ()
 
     # --- status & navigasi --------------------------------------------------
     def set_status(self, message: str | Text, style: str = "") -> None:
-        self.query_one("#status", Static).update(message if isinstance(message, Text) else Text(message, style=style))
+        self.query_one("#status", Static).update(message if isinstance(message, Text) else styled(message, style))
 
-    def set_next(self, enabled: bool) -> None:
+    def set_next(self, enabled: bool, why: str = "") -> None:
+        """Aktifkan Lanjut. `why` = yang masih kurang, tampil di sebelah tombol selama belum bisa lanjut."""
         self.query_one("#next", Button).disabled = not enabled or self.busy
+        self.query_one("#why", Static).update(Text("" if enabled or self.busy else why))
+
+    def focus_next_button(self) -> None:
+        """Langkah ini beres: Enter berikutnya = Lanjut. Jangan dipakai untuk tombol yang mengubah sistem."""
+        button = self.query_one("#next", Button)
+        if not button.disabled:
+            button.focus()
+
+    def action_page(self, direction: int) -> None:
+        for body in self.query(Body):
+            if body.max_scroll_y:
+                body.scroll_relative(y=direction * max(1, body.size.height - 1), animate=False)
+                return
 
     def set_busy(self, busy: bool) -> None:
         self.busy = busy
         for button in self.query("#nav Button").results(Button):
             if busy:
                 button.disabled = True
+                self.query_one("#why", Static).update("")
             elif button.id != "next":
                 button.disabled = False
         if not busy:
