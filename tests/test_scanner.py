@@ -97,7 +97,7 @@ def test_tui_shows_report(tmp_path):
             await pilot.pause()
             assert app.report is report
             summary = app.query_one("#summary")
-            labels = [str(node.label) for node in summary.root.children]
+            labels = [str(option.prompt) for option in summary.options]
             assert any("Fedora" in label and "kemungkinan sisa" in label for label in labels)
             assert app.query_one("#partitions").row_count == 5
 

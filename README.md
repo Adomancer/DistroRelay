@@ -105,14 +105,17 @@ Windows Boot Manager jadi pertama → fallback `EFI\Boot\bootx64.efi` dikembalik
 dari rencana yang boleh memanggil `Remove-Partition`) → (opsional) C: diperluas. Ruang bekas partisi dibiarkan unallocated
 kecuali kamu memilih perluas C:. Prosedur darurat ada di [docs/RECOVERY.md](docs/RECOVERY.md).
 
-Tombol di dashboard: `r` scan ulang, `s` simpan laporan JSON ke `%LOCALAPPDATA%\DistroRelay\reports\`, `u` wizard uninstall,
-`p` Pulihkan, `j` journal (di sana sesi yang belum tuntas bisa ditandai tuntas), `q` keluar. Dashboard sendiri read-only.
+Dashboard: menu di kiri, isi di kanan. Panah = pindah, Enter = buka, Esc = kembali ke menu, `F1` = bantuan. Angka `1`–`5`
+langsung ke Ringkasan, Partisi, Entri boot, Isi ESP, dan Info. Pintasan lain: `u` Hapus Linux (wizard uninstall), `p` Pulihkan,
+`j` journal (di sana sesi yang belum tuntas bisa ditandai tuntas), `r` scan ulang, `s` simpan laporan JSON ke
+`%LOCALAPPDATA%\DistroRelay\reports\`, `q` keluar. Dashboard sendiri read-only.
 Banner kuning muncul kalau ada sesi uninstall yang belum tuntas.
 
 Wizard uninstall (`u`) memakai alur yang sama dengan CLI `uninstall`: sesi belum tuntas (ketik `LANJUT`) → mode VM/asli →
 scan + pilih kandidat (spasi = centang, rencana dry-run tampil di sebelahnya) → preflight → backup baru atau pakai yang ada →
 dry-run + gerbang + ketik `HAPUS` → eksekusi + post-check. Selama eksekusi, Ctrl+C / Esc / Ctrl+Q = berhenti dengan rapi
-setelah langkah yang sedang jalan. Menu Pulihkan (`p`): pilih backup → centang folder ESP / entri boot → ketik `PULIHKAN`.
+setelah langkah yang sedang jalan. Semua langkah bisa dijalankan dengan panah, Spasi, dan Enter; kalau Lanjut belum
+aktif, alasannya tertulis di sebelah tombolnya. Menu Pulihkan (`p`): pilih backup → centang folder ESP / entri boot → ketik `PULIHKAN`.
 Log ada di `%LOCALAPPDATA%\DistroRelay\logs\`.
 
 ## Test

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from rich.text import Text
 from rich.tree import Tree as RichTree
@@ -103,6 +104,93 @@ def summary_nodes(report: ScanReport) -> list[Node]:
     return nodes
 
 
+def short_time(stamp: str) -> str:
+    """'2026-10-25T09:38:48+07:00' -> '25-10-2026 09:38'; teks lain dikembalikan apa adanya."""
+    try:
+        return f"{datetime.fromisoformat(stamp):%d-%m-%Y %H:%M}"
+    except ValueError:
+        return stamp
+
+
+def boot_chain_text(report: ScanReport, width: int = 80) -> Text:
+    """Urutan boot sebagai satu rantai: siapa yang muncul saat laptop dinyalakan. Nama entri tidak dipotong baris."""
+    text = Text.assemble(("Saat laptop dinyalakan\n", "bold"))
+    order = report.analysis.boot_order if report.analysis is not None else []
+    if not order:
+        text.append("Urutan boot belum terbaca. Jalankan sebagai Administrator.", style="yellow")
+        return text
+    used = 0
+    for entry in order:
+        chip = f" {entry.order + 1} {entry.description} "
+        if entry.order and used + 2 + len(chip) > width:
+            text.append("\n")
+            used = 0
+        if entry.order:
+            text.append("► ", style="dim")
+            used += 2
+        used += len(chip)
+        if entry.is_windows_boot_manager:
+            style = "bold cyan"
+        else:
+            style = "bold yellow" if entry.order == 0 else ""
+        if entry.order == 0:
+            style += " reverse"
+        text.append(chip, style=style)
+    first = order[0]
+    if first.is_windows_boot_manager:
+        text.append("\nWindows muncul lebih dulu.", style="green")
+    else:
+        text.append(f"\n'{first.description}' muncul lebih dulu, bukan Windows.", style="yellow")
+    return text
+
+
+def _installation_detail(inst: bootrefs.Installation) -> Text:
+    text = Text()
+    if inst.reasons:
+        text.append("Kenapa disimpulkan begitu\n", style="bold")
+        for reason in inst.reasons:
+            text.append(f"• {reason}\n")
+        text.append("\n")
+    if inst.components:
+        text.append("Yang ditemukan\n", style="bold")
+    for comp in inst.components:
+        text.append(f"• {comp.label}")
+        if comp.size is not None and comp.kind != "partition":
+            text.append(f"  {human_size(comp.size)}", style="dim")
+        if comp.protected:
+            text.append("  dikunci, tidak bisa dihapus", style="cyan")
+        text.append("\n")
+        for evidence in comp.evidence:
+            text.append(f"    {evidence}\n", style="dim")
+    return text
+
+
+def summary_items(report: ScanReport) -> list[tuple[Text, Text]]:
+    """Baris ringkasan dan rincian masing-masing: (label, detail)."""
+    analysis = report.analysis
+    if analysis is None:
+        return [(Text("Analisis belum tersedia", style="yellow"),
+                 Text("Scan ini butuh hak Administrator untuk membaca ESP dan entri boot. Partisi tetap bisa dilihat (2)."))]
+    def column(name: str, width: int = 26) -> str:
+        return (name if len(name) <= width else name[: width - 1] + "…").ljust(width)
+
+    items = [
+        (Text.assemble((column(inst.name), "bold"), "  ", (inst.verdict, VERDICT_STYLES.get(inst.verdict, ""))),
+         _installation_detail(inst))
+        for inst in analysis.installations
+    ]
+    if analysis.fallback is not None:
+        fb = analysis.fallback
+        items.append((
+            Text.assemble((column("File fallback firmware"), "bold"), "  ", fb.owner),
+            Text(f"{fb.path}  {human_size(fb.size)}\n\nDipakai firmware kalau NVRAM ter-reset (mis. setelah update BIOS). "
+                 "Kalau isinya bootloader distro yang sudah dihapus, laptop bisa gagal boot ke Windows."),
+        ))
+    if analysis.notes:
+        items.append((Text("Catatan", style="bold"), Text("\n".join(f"• {note}" for note in analysis.notes))))
+    return items
+
+
 def to_rich_tree(title: str, nodes: list[Node]) -> RichTree:
     tree = RichTree(Text(title, style="bold"))
 
@@ -188,7 +276,7 @@ CHECK_STYLES = {"ok": "green", "peringatan": "yellow", "gagal": "bold red", "per
 
 
 def preflight_text(result) -> Text:
-    text = Text("Preflight\n", style="bold")
+    text = Text.assemble(("Preflight\n", "bold"))
     for check in result.checks:
         text.append(f"  [{check.status}] ", style=CHECK_STYLES.get(check.status, ""))
         text.append(f"{check.title}: ", style="bold")
@@ -199,7 +287,7 @@ def preflight_text(result) -> Text:
 
 
 def backup_text(result) -> Text:
-    text = Text("Backup ", style="bold")
+    text = Text.assemble(("Backup ", "bold"))
     text.append(f"{result.backup_id}\n", style="bold")
     text.append(f"  Lokal: {result.local_dir}\n")
     text.append(f"  USB:   {result.usb_dir or '-'}\n")
@@ -231,7 +319,7 @@ def backup_text(result) -> Text:
 def candidates_text(analysis) -> Text:
     from .windows.uninstall_plan import SELECTABLE_KINDS
 
-    text = Text("Kandidat yang bisa dipilih (tidak ada yang dipilih otomatis)\n", style="bold")
+    text = Text.assemble(("Kandidat yang bisa dipilih (tidak ada yang dipilih otomatis)\n", "bold"))
     for inst in analysis.installations:
         if inst.kind not in SELECTABLE_KINDS:
             continue
@@ -249,7 +337,7 @@ def candidates_text(analysis) -> Text:
 
 
 def plan_text(plan) -> Text:
-    text = Text("Rencana uninstall (DRY-RUN: tidak ada yang dijalankan)\n", style="bold")
+    text = Text.assemble(("Rencana uninstall (DRY-RUN: tidak ada yang dijalankan)\n", "bold"))
     if not plan.actions:
         text.append("  Tidak ada aksi.\n", style="dim")
     for number, action in enumerate(plan.actions, 1):
@@ -267,8 +355,21 @@ def plan_text(plan) -> Text:
     return text
 
 
+def plan_brief_text(plan) -> Text:
+    """Rencana tanpa perintah persisnya, untuk layar pilih; versi lengkapnya `plan_text` di layar konfirmasi."""
+    text = Text.assemble(("Yang akan dilakukan\n", "bold"))
+    for number, action in enumerate(plan.actions, 1):
+        text.append(f"{number:>2}. {action.title}\n")
+    for label, items, style in (("Diblokir", plan.blocked, "red"), ("Peringatan", plan.warnings, "yellow"),
+                                ("Catatan", plan.notes, "cyan")):
+        for item in items:
+            text.append(f"{label}: ", style=f"bold {style}")
+            text.append(f"{item}\n", style=style)
+    return text
+
+
 def verifications_text(title: str, checks) -> Text:
-    text = Text(f"{title}\n", style="bold")
+    text = Text.assemble((f"{title}\n", "bold"))
     for check in checks:
         text.append("  [ok]    " if check.ok else "  [GAGAL] ", style="green" if check.ok else "bold red")
         text.append(f"{check.name}: {check.message}\n")
@@ -276,7 +377,7 @@ def verifications_text(title: str, checks) -> Text:
 
 
 def gate_text(gate) -> Text:
-    text = Text("Gerbang sebelum eksekusi\n", style="bold")
+    text = Text.assemble(("Gerbang sebelum eksekusi\n", "bold"))
     if gate.local_dir:
         text.append(f"  Backup lokal:     {gate.local_dir}\n", style="dim")
     if gate.external_dir:
@@ -291,7 +392,7 @@ def gate_text(gate) -> Text:
 
 
 def execution_text(result) -> Text:
-    text = Text(f"Eksekusi (sesi {result.session})\n", style="bold")
+    text = Text.assemble((f"Eksekusi (sesi {result.session})\n", "bold"))
     for step in result.steps:
         text.append(f"  {step.step}. ", style="bold")
         text.append("[ok]    " if step.ok else "[GAGAL] ", style="green" if step.ok else "bold red")
@@ -308,7 +409,7 @@ _SESSION_KINDS = {"uninstall": "uninstall", "restore": "pulihkan", "shrink-c": "
 
 
 def journal_text(sessions) -> Text:
-    text = Text("Sesi eksekusi\n", style="bold")
+    text = Text.assemble(("Sesi eksekusi\n", "bold"))
     if not sessions:
         text.append("  Belum ada.\n", style="dim")
     for s in sessions:
@@ -411,7 +512,7 @@ def profile_text(profile, package_map, path) -> Text:
 
 
 def kit_export_text(result) -> Text:
-    text = Text(f"Kit ditulis ke {result.kit_dir}\n", style="bold")
+    text = Text.assemble((f"Kit ditulis ke {result.kit_dir}\n", "bold"))
     text.append(f"  {len(result.files)} file, dibuat {result.created_at}\n", style="dim")
     if result.previous is not None:
         text.append(f"  Kit sebelumnya disimpan di {result.previous}\n", style="dim")
@@ -466,7 +567,7 @@ def iso_catalog_text(rows, drive=None, drive_note: str | None = None) -> Text:
 
 
 def iso_keys_text(sources, gpgv: str | None, install_hint: str) -> Text:
-    text = Text("Kunci tanda tangan bawaan (hanya ini yang dipercaya)\n", style="bold")
+    text = Text.assemble(("Kunci tanda tangan bawaan (hanya ini yang dipercaya)\n", "bold"))
     for source in sources.values():
         text.append(f"  {source.NAME}: ", style="bold")
         exists = source.KEYS.path.is_file()

@@ -101,6 +101,14 @@ dan sesekali freeze total (juga sebelum DistroRelay dijalankan). Script bantu: `
 `tesvm\reboot-check.ps1` (reset + `bcdedit /enum firmware`). Temuan: dashboard 1 baris lebih tinggi dari layar → baris
 status tergulung keluar di terminal sungguhan (diperbaiki dengan CSS, ada test regresi).
 
+Tampilan TUI dirombak 2027-01-01 (menu kiri, daftar langkah, navigasi panah); `UninstallFlow`/`RestoreFlow` tidak berubah.
+Baru diuji dengan Pilot di Linux, jadi sebelum rilis berikutnya ulangi di terminal Windows sungguhan:
+
+| # | Lewat TUI baru | Yang dicek | Lolos |
+|---|---|---|---|
+| N-1 | Windows Terminal dan konsol PowerShell lama (80×25 dan 120×30): buka dashboard, jelajahi menu, `F1` | Simbol (►, √, ●) dan warna tampil benar, baris status terlihat, tidak ada yang tergulung | [ ] |
+| N-2 | Skenario 2 + 3, 7b, 7c, 7q di atas, tanpa mouse | Sama seperti tabel di atas | [ ] |
+
 ## Gate M3: hapus & pulihkan partisi (lewat TUI)
 
 Mulai dari snapshot `siap-uninstall` (sisa palsu dari `fake_leftovers.py` sudah termasuk partisi XBOOTLDR 2 GB; di VM

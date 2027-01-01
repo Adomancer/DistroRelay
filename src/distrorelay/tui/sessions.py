@@ -7,19 +7,31 @@ from rich.text import Text
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import VerticalScroll
 from textual.screen import Screen
 from textual.widgets import Footer, Header, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 from .. import render
 from ..windows.workflow import RESOLVE_WORD, mark_session_resolved
+from .common import styled
+from .widgets import Body, EdgeOptionList
 
 
 class SessionsScreen(Screen):
-    SUB_TITLE = "Journal eksekusi"
+    SUB_TITLE = "Journal"
     # Tanpa "q": huruf itu bisa sedang diketik di isian TUNTAS.
-    BINDINGS = [Binding("escape", "app.pop_screen", "Kembali")]
+    BINDINGS = [
+        Binding("escape", "app.pop_screen", "Kembali"),
+        Binding("f1", "app.help", "Bantuan"),
+        Binding("down", "app.focus_next", show=False),
+        Binding("up", "app.focus_previous", show=False),
+    ]
+    HELP_TEXT = (
+        "Journal mencatat setiap penghapusan, pemulihan, dan shrink C: beserta hasilnya.\n\n"
+        "Panah   gulung atau pindah\n"
+        "Enter   pilih sesi yang mau ditandai tuntas\n"
+        "Esc     kembali ke dashboard"
+    )
 
     def __init__(self) -> None:
         super().__init__()
@@ -27,7 +39,7 @@ class SessionsScreen(Screen):
 
     def compose(self) -> ComposeResult:
         yield Header()
-        with VerticalScroll(classes="body"):
+        with Body(classes="body"):
             yield Static(id="journal")
         yield Static(
             Text(
@@ -37,7 +49,7 @@ class SessionsScreen(Screen):
             id="resolve-help",
             classes="help",
         )
-        yield OptionList(id="attention")
+        yield EdgeOptionList(id="attention")
         yield Input(placeholder=f"Ketik {RESOLVE_WORD}", id="resolve-word", disabled=True)
         yield Static("", id="status")
         yield Footer()
@@ -60,7 +72,7 @@ class SessionsScreen(Screen):
             options.focus()
 
     def _status(self, message: str, style: str = "") -> None:
-        self.query_one("#status", Static).update(Text(message, style=style))
+        self.query_one("#status", Static).update(styled(message, style))
 
     @on(OptionList.OptionSelected, "#attention")
     def _picked(self, event: OptionList.OptionSelected) -> None:
