@@ -48,6 +48,11 @@ _INSTALLER_FILES = ("sources\\install.wim", "sources\\install.esd", "sources\\in
 _WINDOWS_ISO_HINT = re.compile(r"win|w10|w11", re.IGNORECASE)
 
 
+def _under(root: Path, rel: str) -> Path:
+    """`rel` bergaya Windows di bawah `root`; dipecah per bagian supaya test juga jalan di Linux."""
+    return root.joinpath(*rel.split("\\"))
+
+
 @dataclass
 class Check:
     key: str
@@ -129,7 +134,7 @@ def _iso_has_installer(runner: Runner, iso: Path, root_of: Callable[[str], Path]
         return False
     try:
         letter = (mounted.stdout.strip().strip('"') or "").strip()
-        return bool(letter) and any((root_of(letter) / rel).exists() for rel in _INSTALLER_FILES)
+        return bool(letter) and any(_under(root_of(letter), rel).exists() for rel in _INSTALLER_FILES)
     finally:
         unmounted = runner.run(powershell_args(_script(ISO_DISMOUNT_SCRIPT, iso)))
         if not unmounted.ok:
@@ -142,7 +147,7 @@ def find_emergency_media(
     media: list[EmergencyMedia] = []
     for volume in volumes:
         root = root_of(volume.drive_letter)
-        installer = next((rel for rel in _INSTALLER_FILES if (root / rel).exists()), None)
+        installer = next((rel for rel in _INSTALLER_FILES if _under(root, rel).exists()), None)
         if installer:
             media.append(EmergencyMedia(volume.drive_letter, "installer", f"{volume.drive_letter}:\\{installer}"))
             continue
