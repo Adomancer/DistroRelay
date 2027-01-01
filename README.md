@@ -91,3 +91,8 @@ These are in Indonesian for now:
 - [Recovery guide](docs/RECOVERY.md): what to do when Windows won't boot
 - [Development notes](docs/PENGEMBANGAN.md): running from source, tests, code structure, and releasing
 - [Test record](tests/vm/SCENARIOS.md): what has and hasn't been tried in a VM and on a laptop
+
+## License
+
+[GPL-3.0](LICENSE). You can use, change, and share DistroRelay, but if you distribute a modified version, it has to stay
+under the same license with its source available. It comes with no warranty.
